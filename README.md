@@ -1,6 +1,6 @@
 # 🤖 RoboGuard Autonomous Car
 
-## 📘 A Self-Driving, Obstacle-Avoiding Robot Car, Designed, Simulated, and Tested
+## 📘 An Autonomous, Obstacle-Avoiding Robot Car, Designed, Simulated, and Tested
 
 The purpose of this project was to learn how an embedded system senses the world and reacts to it safely. RoboGuard is a small autonomous robot car. It needs no one at the controls: it drives forward on its own, measures the distance ahead with an ultrasonic sensor, and when something is closer than 12 cm it stops, scans left and right with a servo, and turns toward the side with more room. A green LED shows the path is clear. A red LED and a buzzer show an obstacle.
 
