@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoboGuard Car Simulator</title>
+<meta name="claude:search" content="Top-down simulator of a small obstacle-avoiding robot car. The car drives on its own, an ultrasonic sensor beam measures distance, and the car stops, scans left and right, and turns when something is closer than 12 cm. The person starts the car, drops or drags obstacles, and watches LEDs, buzzer, wheels and a serial log. Also called a robot car obstacle avoidance demo.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Layout idea: arena on the left, car telemetry and serial log on the right, one control row under the arena. */
+:root{
+  --navy:#0f2a52; --blue:#1d5fc4; --amber:#f2b705;
+  --go:#1f9d4a; --stop:#d63a2f;
+  --bg:#e9eef5; --panel:#ffffff; --ink:#14213d; --muted:#5a6b85; --line:#cfd8e6; --floor:#f6f8fb;
+  --display:"Barlow Condensed","Arial Narrow",sans-serif;
+  --body:"Barlow","Helvetica Neue",Arial,sans-serif;
+  --mono:"JetBrains Mono",Consolas,"Courier New",monospace;
+  color-scheme:light;
+}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+html,body{margin:0;background:var(--bg);color:var(--ink);font-family:var(--body);font-size:16px;line-height:1.45}
+.wrap{max-width:1280px;margin:0 auto;padding:16px}
+</style>
+<style>
+header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:8px 24px;margin-bottom:12px}
+h1{font-family:var(--display);font-weight:700;font-size:34px;line-height:1;margin:0;color:var(--navy);letter-spacing:.2px;text-wrap:balance}
+h1 span{color:var(--blue)}
+.sub{margin:6px 0 0;color:var(--muted);max-width:70ch}
+.rule{display:inline-flex;align-items:center;gap:8px;background:var(--navy);color:#fff;padding:8px 14px;border-radius:8px;font-family:var(--display);font-weight:600;font-size:20px}
+.rule b{color:var(--amber);font-size:24px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div>
+    <h1>Robo<span>Guard</span> Car Simulator</h1>
+    <p class="sub">The car drives on its own. When the sensor reads less than 12 cm it stops, scans left and right, and turns toward the side with more room.</p>
+  </div>
+  <div class="rule">Obstacle threshold <b>12 cm</b></div>
+</header>
+
+<style>
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:16px;align-items:start}
+@media (max-width:980px){.grid{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px}
+canvas{display:block;width:100%;height:auto;border-radius:8px;touch-action:none;background:var(--floor);cursor:default}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.controls .sep{flex:1 1 12px}
+button{font-family:var(--body);font-weight:600;font-size:15px;border:1px solid var(--line);background:#fff;color:var(--ink);padding:9px 14px;border-radius:8px;cursor:pointer}
+button:hover{border-color:var(--blue)}
+button:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+button.go{background:var(--go);border-color:var(--go);color:#fff}
+button.stop{background:var(--stop);border-color:var(--stop);color:#fff}
+button.reset{background:var(--navy);border-color:var(--navy);color:#fff}
+button.hot{background:var(--amber);border-color:var(--amber);color:#2b2100}
+label.snd{display:inline-flex;align-items:center;gap:6px;font-size:15px;color:var(--muted);padding:0 4px}
+.hint{margin:10px 2px 0;color:var(--muted);font-size:14px}
+</style>
+<main class="grid">
+  <section class="card" aria-label="Arena">
+    <canvas id="arena" width="960" height="560" aria-label="Top-down view of the robot car and obstacles"></canvas>
+    <div class="controls">
+      <button id="bStart" class="go" type="button">START</button>
+      <button id="bStop" class="stop" type="button">STOP</button>
+      <button id="bReset" class="reset" type="button">RESET</button>
+      <span class="sep"></span>
+      <button id="bDrop" class="hot" type="button">Drop obstacle ahead</button>
+      <button id="bAdd" type="button">Add obstacle</button>
+      <button id="bClear" type="button">Clear obstacles</button>
+      <label class="snd"><input id="snd" type="checkbox" checked> Buzzer sound</label>
+    </div>
+    <p class="hint">Drag an obstacle to move it. Double-click an obstacle to remove it.</p>
+  </section>
+
+<style>
+.side{display:flex;flex-direction:column;gap:12px}
+.eyebrow{font-family:var(--display);font-weight:600;font-size:15px;letter-spacing:1.2px;text-transform:uppercase;color:var(--muted);margin:0 0 6px}
+.state{display:inline-block;font-family:var(--display);font-weight:700;font-size:23px;padding:2px 12px;border-radius:6px;color:#fff;background:var(--muted)}
+.state.ready{background:var(--go)} .state.drive{background:var(--blue)} .state.alert{background:var(--stop)} .state.turn{background:var(--amber);color:#2b2100}
+.dist{display:flex;align-items:baseline;gap:6px;font-variant-numeric:tabular-nums}
+.dist .num{font-family:var(--display);font-weight:700;font-size:56px;line-height:1;color:var(--navy)}
+.dist .num.bad{color:var(--stop)}
+.dist .unit{font-family:var(--display);font-size:24px;color:var(--muted)}
+.rows{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.tile{border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fbfcfe}
+.tile .k{font-size:12px;letter-spacing:.8px;text-transform:uppercase;color:var(--muted)}
+.tile .v{font-family:var(--mono);font-size:14px;font-weight:500;margin-top:2px}
+.led{display:inline-block;width:14px;height:14px;border-radius:50%;background:#c9d2e0;margin-right:6px;vertical-align:-2px;border:1px solid rgba(0,0,0,.15)}
+.led.on.g{background:var(--go);box-shadow:0 0 8px var(--go)} .led.on.r{background:var(--stop);box-shadow:0 0 8px var(--stop)} .led.on.b{background:var(--amber);box-shadow:0 0 8px var(--amber)}
+pre#log{margin:0;background:#0d1b33;color:#cfe3ff;border-radius:8px;padding:10px;font-family:var(--mono);font-size:12.5px;line-height:1.5;height:228px;overflow:hidden;white-space:pre-wrap;word-break:break-word}
+.note{font-size:13.5px;color:var(--muted);margin:0}
+</style>
+  <aside class="side">
+    <div class="card">
+      <p class="eyebrow">Car state</p>
+      <span id="state" class="state ready">READY</span>
+    </div>
+    <div class="card">
+      <p class="eyebrow">Sensor distance</p>
+      <div class="dist"><span id="dist" class="num">400.0</span><span class="unit">cm</span></div>
+      <div class="rows" style="margin-top:10px">
+        <div class="tile"><div class="k">Green LED (clear)</div><div class="v"><span id="ledG" class="led g"></span><span id="ledGt">OFF</span></div></div>
+        <div class="tile"><div class="k">Red LED (obstacle)</div><div class="v"><span id="ledR" class="led r"></span><span id="ledRt">OFF</span></div></div>
+        <div class="tile"><div class="k">Buzzer</div><div class="v"><span id="bz" class="led b"></span><span id="bzt">OFF</span></div></div>
+        <div class="tile"><div class="k">Servo angle</div><div class="v" id="srv">0 deg</div></div>
+        <div class="tile"><div class="k">Left wheel</div><div class="v" id="wl">STOP</div></div>
+        <div class="tile"><div class="k">Right wheel</div><div class="v" id="wr">STOP</div></div>
+      </div>
+    </div>
+    <div class="card">
+      <p class="eyebrow">Serial monitor</p>
+      <pre id="log" aria-live="off"></pre>
+    </div>
+    <p class="note">This page illustrates the RoboGuard logic with the same 12 cm rule. The firmware itself is the C code that runs in the Wokwi simulation.</p>
+  </aside>
+</main>
+</div>
+
+<script>
+(function(){
+"use strict";
+var cv=document.getElementById('arena'), ctx=cv.getContext('2d');
+var W=960,H=560,S=5,K=S/4,THRESH=12,MAXCM=400,L=80,HALFW=28,SENSOR_X=46;
+var css=getComputedStyle(document.documentElement);
+function tok(n){return css.getPropertyValue(n).trim();}
+var COL={navy:tok('--navy'),blue:tok('--blue'),amber:tok('--amber'),go:tok('--go'),stop:tok('--stop'),line:tok('--line'),muted:tok('--muted')};
+function rad(d){return d*Math.PI/180;}
+
+var START={x:130,y:280,h:0};
+var car={x:START.x,y:START.y,h:START.h};
+var obstacles=[];
+function defaultObstacles(){
+  obstacles=[{x:560,y:170,w:80,h:80,a:0.2},{x:720,y:410,w:110,h:60,a:-0.3},{x:400,y:450,w:70,h:70,a:0.6}];
+}
+defaultObstacles();
+
+var state='READY', servo=0, t=0, scanStage=0, leftCm=0, rightCm=0, turnDir=1, turnLeft=0;
+var spL=0, spR=0, phL=0, phR=0, reading=MAXCM, shown=MAXCM, lastShow=0, lastLog=0;
+var ledG=true, ledR=false, buzzOn=false, soundOn=true, logLines=[];
+
+/* ---------- the firmware rule ---------- */
+function obstacle_detected(distanceCm){ return distanceCm < 12.0; }
+
+/* ---------- ray casting for the ultrasonic sensor ---------- */
+function rayDist(ox,oy,ang){
+  var dx=Math.cos(ang), dy=Math.sin(ang), best=Infinity;
+  if(dx>1e-9) best=Math.min(best,(W-ox)/dx); else if(dx<-1e-9) best=Math.min(best,(0-ox)/dx);
+  if(dy>1e-9) best=Math.min(best,(H-oy)/dy); else if(dy<-1e-9) best=Math.min(best,(0-oy)/dy);
+  for(var i=0;i<obstacles.length;i++){
+    var o=obstacles[i], c=Math.cos(o.a), s=Math.sin(o.a);
+    var px=ox-o.x, py=oy-o.y;
+    var lx=px*c+py*s, ly=-px*s+py*c, ldx=dx*c+dy*s, ldy=-dx*s+dy*c;
+    var t0=-Infinity, t1=Infinity, ok=true;
+    var sl=[[lx,ldx,o.w/2],[ly,ldy,o.h/2]];
+    for(var k=0;k<2;k++){
+      var p=sl[k][0], d=sl[k][1], hh=sl[k][2];
+      if(Math.abs(d)<1e-9){ if(Math.abs(p)>hh){ok=false;break;} }
+      else{ var a=(-hh-p)/d, b=(hh-p)/d; if(a>b){var tmp=a;a=b;b=tmp;} t0=Math.max(t0,a); t1=Math.min(t1,b); }
+    }
+    if(ok && t0<=t1 && t1>=0){ var tt=t0>=0?t0:0; if(tt<best) best=tt; }
+  }
+  return Math.min(MAXCM,best/S);
+}
+function sensorPos(){ return [car.x+Math.cos(car.h)*SENSOR_X*K, car.y+Math.sin(car.h)*SENSOR_X*K]; }
+function measure(){
+  var p=sensorPos();
+  var d=rayDist(p[0],p[1],car.h+rad(servo))+(Math.random()-0.5)*0.2;
+  return Math.max(0,Math.min(MAXCM,d));
+}
+
+/* ---------- indicators, log, audio ---------- */
+var ac=null, osc=null, gainN=null;
+function stopBuzz(){ if(osc){ try{osc.stop();}catch(e){} try{osc.disconnect();}catch(e){} osc=null; } }
+function unlockAudio(){
+  try{ if(!ac){ var AC=window.AudioContext||window.webkitAudioContext; if(AC) ac=new AC(); } if(ac && ac.state==='suspended') ac.resume(); }catch(e){}
+}
+function syncBuzz(){
+  if(buzzOn && soundOn && ac){
+    if(!osc){ try{ osc=ac.createOscillator(); gainN=ac.createGain(); osc.type='square'; osc.frequency.value=1000; gainN.gain.value=0.03; osc.connect(gainN); gainN.connect(ac.destination); osc.start(); }catch(e){ osc=null; } }
+  } else stopBuzz();
+}
+function setInd(obs){ ledG=!obs; ledR=obs; buzzOn=obs; syncBuzz(); }
+function log(s){ logLines.push(s); if(logLines.length>11) logLines.shift(); document.getElementById('log').textContent=logLines.join('\n'); }
+
+/* ---------- simulation step ---------- */
+function update(dt){
+  spL=0; spR=0;
+  var p=sensorPos();
+  reading=measure();
+  if(state==='DRIVING'){
+    var obs=obstacle_detected(reading);
+    setInd(obs);
+    if(obs){ state='SCANNING'; t=0; scanStage=0; log('MOTORS: STOP  (obstacle) - scanning'); }
+    else{
+      var v=40*S; car.x+=Math.cos(car.h)*v*dt; car.y+=Math.sin(car.h)*v*dt; spL=v; spR=v;
+      lastLog+=dt; if(lastLog>=0.6){ lastLog=0; log('Distance: '+reading.toFixed(2)+' cm  clear'); }
+    }
+  } else if(state==='SCANNING'){
+    t+=dt;
+    if(t<0.6){ servo=-60*(t/0.6); }
+    else if(t<1.2){
+      if(scanStage===0){ leftCm=rayDist(p[0],p[1],car.h-rad(60)); scanStage=1; }
+      servo=-60+120*((t-0.6)/0.6);
+    } else if(t<1.6){
+      if(scanStage===1){ rightCm=rayDist(p[0],p[1],car.h+rad(60)); scanStage=2; }
+      servo=60*(1-(t-1.2)/0.4);
+    } else{
+      servo=0;
+      log('Left: '+leftCm.toFixed(1)+' cm   Right: '+rightCm.toFixed(1)+' cm');
+      turnDir=(leftCm>rightCm)?-1:1;
+      log(turnDir<0?'MOTORS: TURN LEFT':'MOTORS: TURN RIGHT');
+      state='TURNING'; turnLeft=rad(60);
+    }
+  } else if(state==='TURNING'){
+    var step=Math.min(turnLeft, rad(90)*dt);
+    car.h+=turnDir*step; turnLeft-=step;
+    spL=49*turnDir; spR=-49*turnDir;
+    if(turnLeft<=1e-6){ state='DRIVING'; lastLog=0; log('MOTORS: FORWARD'); }
+  }
+  phL+=spL*dt; phR+=spR*dt;
+}
+
+/* ---------- drawing ---------- */
+function roundRect(x,y,w,h,r){ ctx.beginPath(); ctx.moveTo(x+r,y); ctx.arcTo(x+w,y,x+w,y+h,r); ctx.arcTo(x+w,y+h,x,y+h,r); ctx.arcTo(x,y+h,x,y,r); ctx.arcTo(x,y,x+w,y,r); ctx.closePath(); }
+function drawFloor(){
+  ctx.fillStyle='#f6f8fb'; ctx.fillRect(0,0,W,H);
+  ctx.strokeStyle='#e1e8f2'; ctx.lineWidth=1; ctx.beginPath();
+  for(var x=0;x<=W;x+=S*10){ctx.moveTo(x+0.5,0);ctx.lineTo(x+0.5,H);} for(var y=0;y<=H;y+=S*10){ctx.moveTo(0,y+0.5);ctx.lineTo(W,y+0.5);} ctx.stroke();
+  ctx.strokeStyle=COL.navy; ctx.lineWidth=6; ctx.strokeRect(3,3,W-6,H-6);
+  ctx.fillStyle=COL.muted; ctx.font='500 13px JetBrains Mono, monospace'; ctx.textAlign='left';
+  ctx.fillText('arena '+Math.round(W/S)+' cm x '+Math.round(H/S)+' cm   grid = 10 cm',14,H-14);
+}
+function drawObstacle(o){
+  ctx.save(); ctx.translate(o.x,o.y); ctx.rotate(o.a);
+  ctx.fillStyle='#ffd9a8'; ctx.fillRect(-o.w/2,-o.h/2,o.w,o.h);
+  ctx.save(); ctx.beginPath(); ctx.rect(-o.w/2,-o.h/2,o.w,o.h); ctx.clip();
+  ctx.strokeStyle='#e8892b'; ctx.lineWidth=7;
+  for(var i=-o.w-o.h;i<o.w+o.h;i+=18){ ctx.beginPath(); ctx.moveTo(i,-o.h/2); ctx.lineTo(i+o.h,o.h/2); ctx.stroke(); }
+  ctx.restore();
+  ctx.strokeStyle='#b4540a'; ctx.lineWidth=3; ctx.strokeRect(-o.w/2,-o.h/2,o.w,o.h);
+  ctx.restore();
+}
+function drawBeam(){
+  var p=sensorPos(), ang=car.h+rad(servo);
+  var hitPx=Math.min(reading*S,700), bad=reading<THRESH;
+  var col=bad?'214,58,47':'29,95,196';
+  ctx.save();
+  ctx.fillStyle='rgba('+col+',0.14)'; ctx.beginPath(); ctx.moveTo(p[0],p[1]);
+  ctx.arc(p[0],p[1],hitPx,ang-rad(8),ang+rad(8)); ctx.closePath(); ctx.fill();
+  ctx.strokeStyle='rgba('+col+',0.85)'; ctx.lineWidth=2; ctx.setLineDash([8,6]);
+  ctx.beginPath(); ctx.moveTo(p[0],p[1]); ctx.lineTo(p[0]+Math.cos(ang)*hitPx,p[1]+Math.sin(ang)*hitPx); ctx.stroke(); ctx.setLineDash([]);
+  if(reading<MAXCM){ ctx.fillStyle='rgb('+col+')'; ctx.beginPath(); ctx.arc(p[0]+Math.cos(ang)*hitPx,p[1]+Math.sin(ang)*hitPx,5,0,7); ctx.fill(); }
+  // 12 cm threshold arc
+  ctx.strokeStyle=COL.stop; ctx.lineWidth=2.5; ctx.setLineDash([5,4]);
+  ctx.beginPath(); ctx.arc(p[0],p[1],THRESH*S,car.h-rad(40),car.h+rad(40)); ctx.stroke(); ctx.setLineDash([]);
+  var lx=p[0]+Math.cos(car.h-rad(40))*(THRESH*S+6), ly=p[1]+Math.sin(car.h-rad(40))*(THRESH*S+6);
+  ctx.fillStyle=COL.stop; ctx.font='600 13px Barlow, sans-serif'; ctx.textAlign='center'; ctx.fillText('12 cm',lx,ly-4);
+  ctx.restore();
+}
+function drawWheel(side,ph){
+  var y=side*(HALFW+5), len=38, w=11;
+  ctx.fillStyle='#1b2433'; roundRect(-len/2+4,y-w/2,len,w,3); ctx.fill();
+  ctx.strokeStyle='#4a586f'; ctx.lineWidth=2; ctx.beginPath();
+  var off=((ph%9)+9)%9;
+  for(var x=-len/2+4+off-9;x<len/2+4;x+=9){ if(x>-len/2+4 && x<len/2+4){ ctx.moveTo(x,y-w/2+1); ctx.lineTo(x,y+w/2-1);} }
+  ctx.stroke();
+  ctx.fillStyle=COL.amber; ctx.beginPath(); ctx.arc(4,y,2.5,0,7); ctx.fill();
+}
+function drawCar(){
+  ctx.save(); ctx.translate(car.x,car.y); ctx.rotate(car.h); ctx.scale(K,K);
+  drawWheel(-1,phL); drawWheel(1,phR);
+  ctx.fillStyle='rgba(15,42,82,0.15)'; roundRect(-38,-24,80,56,8); ctx.fill();
+  ctx.fillStyle=COL.navy; roundRect(-40,-HALFW,80,2*HALFW,8); ctx.fill();
+  ctx.fillStyle='#dbe6f6'; roundRect(-35,-23,70,46,5); ctx.fill();
+  ctx.fillStyle='#232d3f'; ctx.fillRect(-36,-13,11,26);                               // battery
+  ctx.fillStyle='#1f6fb2'; ctx.fillRect(-20,-15,28,30);                               // Arduino
+  ctx.fillStyle='#fff'; ctx.font='700 9px Barlow, sans-serif'; ctx.textAlign='center'; ctx.fillText('UNO',-6,3);
+  ctx.fillStyle='#c42d2d'; ctx.fillRect(11,-13,12,26);                                // motor driver
+  ctx.fillStyle='#111'; ctx.fillRect(13,-10,8,8);
+  // LEDs
+  ctx.save(); ctx.shadowBlur=ledG?14:0; ctx.shadowColor=COL.go; ctx.fillStyle=ledG?COL.go:'#9fb0a6'; ctx.beginPath(); ctx.arc(29,-17,4.5,0,7); ctx.fill(); ctx.restore();
+  ctx.save(); ctx.shadowBlur=ledR?14:0; ctx.shadowColor=COL.stop; ctx.fillStyle=ledR?COL.stop:'#b8a3a1'; ctx.beginPath(); ctx.arc(29,17,4.5,0,7); ctx.fill(); ctx.restore();
+  // buzzer
+  ctx.fillStyle='#0b0f17'; ctx.beginPath(); ctx.arc(-31,0,6,0,7); ctx.fill();
+  if(buzzOn){ var pu=(performance.now()%500)/500; ctx.strokeStyle='rgba(242,183,5,'+(1-pu)+')'; ctx.lineWidth=2; for(var r=0;r<2;r++){ ctx.beginPath(); ctx.arc(-31,0,10+pu*14+r*9,rad(120),rad(240)); ctx.stroke(); } }
+  // servo and sensor
+  ctx.fillStyle='#111827'; roundRect(33,-8,11,16,2); ctx.fill();
+  ctx.save(); ctx.translate(40,0); ctx.rotate(rad(servo));
+  ctx.fillStyle='#1d4ed8'; ctx.fillRect(0,-17,8,34);
+  ctx.fillStyle='#c9ced6'; ctx.strokeStyle='#6b7280'; ctx.lineWidth=1.5;
+  for(var s=-1;s<=1;s+=2){ ctx.beginPath(); ctx.arc(8,s*8.5,6,0,7); ctx.fill(); ctx.stroke(); }
+  ctx.restore();
+  ctx.restore();
+}
+function draw(){
+  var dpr=Math.min(window.devicePixelRatio||1,2);
+  if(cv.width!==W*dpr){ cv.width=W*dpr; cv.height=H*dpr; }
+  ctx.setTransform(dpr,0,0,dpr,0,0);
+  drawFloor();
+  for(var i=0;i<obstacles.length;i++) drawObstacle(obstacles[i]);
+  drawBeam(); drawCar();
+  if(state==='READY'){
+    ctx.fillStyle='rgba(15,42,82,0.9)'; roundRect(W/2-170,22,340,40,8); ctx.fill();
+    ctx.fillStyle='#fff'; ctx.font='600 20px Barlow, sans-serif'; ctx.textAlign='center'; ctx.fillText('Press START to run the car',W/2,49);
+  }
+}
+
+/* ---------- panel ---------- */
+var elState=document.getElementById('state'), elDist=document.getElementById('dist');
+function wheelTxt(v){ return v>1?'FORWARD':(v<-1?'REVERSE':'STOP'); }
+function panel(now){
+  var cls='ready', txt='READY';
+  if(state==='DRIVING'){ cls='drive'; txt='DRIVING FORWARD'; }
+  else if(state==='SCANNING'){ cls='alert'; txt='OBSTACLE: SCANNING'; }
+  else if(state==='TURNING'){ cls='turn'; txt=turnDir<0?'TURNING LEFT':'TURNING RIGHT'; }
+  else if(state==='STOPPED'){ cls='ready'; txt='STOPPED'; }
+  elState.className='state '+cls; elState.textContent=txt;
+  if(now-lastShow>120){ lastShow=now; shown=reading; elDist.textContent=shown.toFixed(1); elDist.className='num'+(shown<THRESH?' bad':''); }
+  document.getElementById('ledG').className='led g'+(ledG?' on':''); document.getElementById('ledGt').textContent=ledG?'ON':'OFF';
+  document.getElementById('ledR').className='led r'+(ledR?' on':''); document.getElementById('ledRt').textContent=ledR?'ON':'OFF';
+  document.getElementById('bz').className='led b'+(buzzOn?' on':''); document.getElementById('bzt').textContent=buzzOn?'SOUNDING':'OFF';
+  document.getElementById('srv').textContent=Math.round(servo)+' deg';
+  document.getElementById('wl').textContent=wheelTxt(spL); document.getElementById('wr').textContent=wheelTxt(spR);
+}
+
+/* ---------- controls ---------- */
+function resetCar(){
+  car.x=START.x; car.y=START.y; car.h=START.h; servo=0; state='READY'; spL=spR=0; setInd(false); logLines=[]; log('RoboGuard ready');
+}
+document.getElementById('bStart').addEventListener('click',function(){
+  unlockAudio();
+  if(state==='READY'||state==='STOPPED'){ state='DRIVING'; lastLog=0; setInd(false); log('START: auto mode'); log('MOTORS: FORWARD'); }
+});
+document.getElementById('bStop').addEventListener('click',function(){
+  if(state!=='READY'){ state='STOPPED'; servo=0; setInd(false); log('STOP: motors off'); }
+});
+document.getElementById('bReset').addEventListener('click',function(){ resetCar(); });
+document.getElementById('bDrop').addEventListener('click',function(){
+  var p=sensorPos(), sz=54*K, dist=10*S+sz/2;
+  obstacles.push({x:p[0]+Math.cos(car.h)*dist,y:p[1]+Math.sin(car.h)*dist,w:sz,h:sz,a:car.h});
+  log('Obstacle placed 10 cm ahead');
+});
+document.getElementById('bAdd').addEventListener('click',function(){
+  for(var tries=0;tries<40;tries++){
+    var x=80+Math.random()*(W-160), y=80+Math.random()*(H-160);
+    if(Math.hypot(x-car.x,y-car.y)>190){ obstacles.push({x:x,y:y,w:50+Math.random()*40,h:50+Math.random()*30,a:Math.random()*Math.PI}); break; }
+  }
+});
+document.getElementById('bClear').addEventListener('click',function(){ obstacles=[]; });
+document.getElementById('snd').addEventListener('change',function(e){ soundOn=e.target.checked; if(soundOn) unlockAudio(); syncBuzz(); });
+
+/* ---------- dragging obstacles ---------- */
+var drag=null;
+function worldPt(e){ var r=cv.getBoundingClientRect(); return [(e.clientX-r.left)/r.width*W,(e.clientY-r.top)/r.height*H]; }
+function hit(px,py){
+  for(var i=obstacles.length-1;i>=0;i--){
+    var o=obstacles[i], c=Math.cos(o.a), s=Math.sin(o.a), dx=px-o.x, dy=py-o.y;
+    var lx=dx*c+dy*s, ly=-dx*s+dy*c;
+    if(Math.abs(lx)<=o.w/2 && Math.abs(ly)<=o.h/2) return i;
+  }
+  return -1;
+}
+cv.addEventListener('pointerdown',function(e){
+  var p=worldPt(e), i=hit(p[0],p[1]);
+  if(i>=0){ drag={i:i,ox:obstacles[i].x-p[0],oy:obstacles[i].y-p[1]}; try{cv.setPointerCapture(e.pointerId);}catch(x){} cv.style.cursor='grabbing'; }
+});
+cv.addEventListener('pointermove',function(e){
+  var p=worldPt(e);
+  if(drag){ var o=obstacles[drag.i]; if(o){ o.x=Math.max(20,Math.min(W-20,p[0]+drag.ox)); o.y=Math.max(20,Math.min(H-20,p[1]+drag.oy)); } }
+  else cv.style.cursor=hit(p[0],p[1])>=0?'grab':'default';
+});
+function endDrag(){ drag=null; cv.style.cursor='default'; }
+cv.addEventListener('pointerup',endDrag); cv.addEventListener('pointercancel',endDrag);
+cv.addEventListener('dblclick',function(e){ var p=worldPt(e), i=hit(p[0],p[1]); if(i>=0) obstacles.splice(i,1); });
+
+/* ---------- main loop ---------- */
+var last=performance.now();
+function frame(now){
+  var dt=Math.min(0.05,(now-last)/1000); last=now;
+  update(dt); draw(); panel(now);
+  requestAnimationFrame(frame);
+}
+resetCar();
+requestAnimationFrame(frame);
+window.__rg={obstacles:function(){return obstacles;},state:function(){return state;},car:car};
+})();
+</script>
+</body>
+</html>
