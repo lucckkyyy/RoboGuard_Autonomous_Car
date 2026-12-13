@@ -6,7 +6,7 @@ The purpose of this project was to learn how an embedded system senses the world
 
 The part I cared most about was the decision rule. A distance sensor never reads a clean number, so the question "is this an obstacle?" has to be exact at the edge. I wrote it as one small C function, tested it at the threshold, and used the same function in the simulation.
 
-This was a team project for my Embedded Systems Design course (EET 3350) with Anjaelo Johnson and Sujal Anil Aher. It is a lab and simulation project, not a finished vehicle.
+I built it for my Embedded Systems Design course (EET 3350). It is a lab and simulation project, not a finished vehicle.
 
 ---
 
@@ -48,8 +48,8 @@ The 12 cm threshold uses a strict less-than comparison, so exactly 12 cm is **no
 - Boundary testing at 11, 12, and 13 cm
 - Noticing that the simulator's reading differs slightly from the slider and designing the demo around it
 
-### **Teamwork & Documentation**
-- Splitting the work across three people, writing the project description, and recording one team demonstration where everyone speaks
+### **Documentation**
+- Writing the project description, labeling the concept image, and recording a demonstration of the simulation
 
 ---
 
@@ -59,7 +59,7 @@ The 12 cm threshold uses a strict less-than comparison, so exactly 12 cm is **no
 - An Arduino Uno firmware with a drive, stop, scan, and turn behavior
 - A Wokwi circuit with an HC-SR04, LEDs, buzzer, scanning servo, and two stepper wheels
 - A browser-based visual car simulator
-- A project description, a labeled concept image, and a recorded team demonstration
+- A project description, a labeled concept image, and a recorded demonstration
 
 ### Behavior
 
@@ -136,5 +136,6 @@ The main lesson was that the smallest piece of logic carries the most risk. Driv
 
 ---
 
-*Team: Aryan Rajguru, Anjaelo Johnson, Sujal Anil Aher*
 *Author: Aryan Rajguru*
+
+*Course project for EET 3350, completed with Anjaelo Johnson and Sujal Anil Aher.*
