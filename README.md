@@ -6,7 +6,6 @@ The purpose of this project was to learn how an embedded system senses the world
 
 The part I cared most about was the decision rule. A distance sensor never reads a clean number, so the question "is this an obstacle?" has to be exact at the edge. I wrote it as one small C function, tested it at the threshold, and used the same function in the simulation.
 
-I built it for my Embedded Systems Design course (EET 3350). It is a lab and simulation project, not a finished vehicle.
 
 ---
 
@@ -138,4 +137,4 @@ The main lesson was that the smallest piece of logic carries the most risk. Driv
 
 *Author: Aryan Rajguru*
 
-*Course project for EET 3350, completed with Anjaelo Johnson and Sujal Anil Aher.*
+
